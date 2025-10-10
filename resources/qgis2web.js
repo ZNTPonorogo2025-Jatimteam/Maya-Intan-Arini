@@ -9,7 +9,7 @@ var map = new ol.Map({
 });
 
 //initial view - epsg:3857 coordinates if not "Match project CRS"
-map.getView().fit([12409164.493188, -880067.183719, 12418483.409911, -872155.344579], map.getSize());
+map.getView().fit([12399709.546336, -884721.982964, 12428952.201233, -868731.216964], map.getSize());
 
 ////small screen definition
     var hasTouchScreen = map.getViewport().classList.contains('ol-touch');
@@ -137,7 +137,7 @@ var featureOverlay = new ol.layer.Vector({
     }),
     style: [new ol.style.Style({
         stroke: new ol.style.Stroke({
-            color: 'rgba(255, 213, 0, 1)',
+            color: 'rgba(0, 255, 221, 1)',
             width: 1
         }),
         fill: new ol.style.Fill({
@@ -282,7 +282,7 @@ function onPointerMove(evt) {
                         image: new ol.style.Circle({
                                 radius:radius,
                             stroke: new ol.style.Stroke({
-                                color: "#ffff00",
+                                color: '#00ffffff',
                                 width: 2,
                         })
                     })
@@ -297,7 +297,7 @@ function onPointerMove(evt) {
 
                     highlightStyle = new ol.style.Style({
                         stroke: new ol.style.Stroke({
-                            color: '#ffff00',
+                            color: '#00ffffff',
                             lineDash: null,
                             width: featureWidth
                         })
@@ -311,7 +311,7 @@ function onPointerMove(evt) {
 
                     highlightStyle = new ol.style.Style({
                         stroke: new ol.style.Stroke({
-                            color: '#ffff00',
+                            color: '#00ffffff',
                             width: polyStrokeWidth
                         }),
                         geometry: function (f) {
@@ -502,119 +502,230 @@ function onSingleClickWMS(evt) {
 
 map.on('singleclick', onSingleClickFeatures);
 map.on('singleclick', onSingleClickWMS);
-
-// ==== Tap-friendly Select (kompatibel, tidak bikin legend hilang) ====
-// Jangan set "condition" (biar default singleClick) -> aman lintas versi
-var tapSelect = new ol.interaction.Select({
-  hitTolerance: hasTouchScreen ? 16 : 4,
-  // Filter layer aman: cek source vector saja (tanpa VectorImage)
-  layers: function (l) {
-    if (!l) return false;
-    if (l.get && l.get('interactive') === false) return false;
-    var src = l.getSource && l.getSource();
-    return !!(src && src instanceof ol.source.Vector);
-  },
-  style: null
+//highligth collection
+var collection = new ol.Collection();
+var featureOverlay = new ol.layer.Vector({
+    map: map,
+    source: new ol.source.Vector({
+        features: collection,
+        useSpatialIndex: false // optional, might improve performance
+    }),
+    style: [new ol.style.Style({
+        stroke: new ol.style.Stroke({
+            color: 'rgba(0, 255, 221, 1)',
+            width: 1
+        }),
+        fill: new ol.style.Fill({
+            color: 'rgba(255, 196, 0, 0.1)'
+        }),
+    })],
+    updateWhileAnimating: true, // optional, for instant visual feedback
+    updateWhileInteracting: true // optional, for instant visual feedback
 });
-map.addInteraction(tapSelect);
 
-// WMS jangan jalan kalau sudah kena vector
-window.__lastVectorHit = false;
+var doHighlight = true;
+var doHover = false;
 
-tapSelect.on('select', function (e) {
-  window.__lastVectorHit = false;
-
-  if (!e.selected.length) { // kosong -> tutup popup
-    container.style.display = 'none';
-    return;
-  }
-
-  var coord = e.mapBrowserEvent.coordinate;
-  var pixel = map.getEventPixel(e.mapBrowserEvent.originalEvent);
-
-  var popupText = '<ul>';
-  var found = false;
-
-  // Ambil (feature, layer) via forEachFeatureAtPixel — pakai options kalau ada, fallback kalau tidak
-  function renderAtPixel() {
-    return map.forEachFeatureAtPixel(pixel, function (feature, layer) {
-      if (!(layer && feature instanceof ol.Feature)) return;
-      if (layer.get('interactive') === false) return;
-
-      var clustered = feature.get('features'); // cluster?
-      if (Array.isArray(clustered) && clustered.length) {
-        for (var i = 0; i < clustered.length; i++) {
-          var f = clustered[i];
-          var keys = f.getKeys();
-          popupText += '<li><table>';
-          popupText += '<a><b>' + (layer.get('popuplayertitle') || layer.get('title') || 'Info') + '</b></a>';
-          popupText += createPopupField(f, keys, layer);
-          popupText += '</table></li>';
+function createPopupField(currentFeature, currentFeatureKeys, layer) {
+    var popupText = '';
+    for (var i = 0; i < currentFeatureKeys.length; i++) {
+        if (currentFeatureKeys[i] != 'geometry' && currentFeatureKeys[i] != 'layerObject' && currentFeatureKeys[i] != 'idO') {
+            var popupField = '';
+            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "hidden field") {
+                continue;
+            } else if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
+                if (currentFeature.get(currentFeatureKeys[i]) == null) {
+                    continue;
+                }
+            }
+            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - always visible" ||
+                layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
+                popupField += '<th>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</th><td>';
+            } else {
+                popupField += '<td colspan="2">';
+            }
+            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
+                if (currentFeature.get(currentFeatureKeys[i]) == null) {
+                    continue;
+                }
+            }
+            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - always visible" ||
+                layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
+                popupField += '<strong>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</strong><br />';
+            }
+            if (layer.get('fieldImages')[currentFeatureKeys[i]] != "ExternalResource") {
+				popupField += (currentFeature.get(currentFeatureKeys[i]) != null ? autolinker.link(currentFeature.get(currentFeatureKeys[i]).toLocaleString()) + '</td>' : '');
+			} else {
+				var fieldValue = currentFeature.get(currentFeatureKeys[i]);
+				if (/\.(gif|jpg|jpeg|tif|tiff|png|avif|webp|svg)$/i.test(fieldValue)) {
+					popupField += (fieldValue != null ? '<img src="images/' + fieldValue.replace(/[\\\/:]/g, '_').trim() + '" /></td>' : '');
+				} else if (/\.(mp4|webm|ogg|avi|mov|flv)$/i.test(fieldValue)) {
+					popupField += (fieldValue != null ? '<video controls><source src="images/' + fieldValue.replace(/[\\\/:]/g, '_').trim() + '" type="video/mp4">Il tuo browser non supporta il tag video.</video></td>' : '');
+				} else {
+					popupField += (fieldValue != null ? autolinker.link(fieldValue.toLocaleString()) + '</td>' : '');
+				}
+			}
+            popupText += '<tr>' + popupField + '</tr>';
         }
-        try {
-          featureOverlay.getSource().clear();
-          featureOverlay.getSource().addFeature(clustered[0]);
-        } catch (_) {}
-      } else {
-        var keys2 = feature.getKeys();
-        popupText += '<li><table>';
-        popupText += '<a><b>' + (layer.get('popuplayertitle') || layer.get('title') || 'Info') + '</b></a>';
-        popupText += createPopupField(feature, keys2, layer);
-        popupText += '</table></li>';
-        try {
-          featureOverlay.getSource().clear();
-          featureOverlay.getSource().addFeature(feature);
-        } catch (_) {}
-      }
+    }
+    return popupText;
+}
 
-      found = true;
-      return true; // cukup satu layer
-    }, {
-      hitTolerance: hasTouchScreen ? 16 : 4,
-      layerFilter: function (l) { return !l || l.get('interactive') !== false; }
-    });
-  }
+var highlight;
+var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
 
-  // panggil dengan try/catch utk OL lama yang belum dukung options
-  try { renderAtPixel(); } catch (e2) {
-    map.forEachFeatureAtPixel(pixel, function (feature, layer) {
-      if (!(layer && feature instanceof ol.Feature)) return;
-      if (layer.get('interactive') === false) return;
-
-      var clustered = feature.get('features');
-      if (Array.isArray(clustered) && clustered.length) {
-        for (var i = 0; i < clustered.length; i++) {
-          var f = clustered[i];
-          var keys = f.getKeys();
-          popupText += '<li><table>';
-          popupText += '<a><b>' + (layer.get('popuplayertitle') || layer.get('title') || 'Info') + '</b></a>';
-          popupText += createPopupField(f, keys, layer);
-          popupText += '</table></li>';
+function onPointerMove(evt) {
+    if (!doHover && !doHighlight) {
+        return;
+    }
+    var pixel = map.getEventPixel(evt.originalEvent);
+    var coord = evt.coordinate;
+    var currentFeature;
+    var currentLayer;
+    var currentFeatureKeys;
+    var clusteredFeatures;
+    var clusterLength;
+    var popupText = '<ul>';
+    map.forEachFeatureAtPixel(pixel, function(feature, layer) {
+        if (layer && feature instanceof ol.Feature && (layer.get("interactive") || layer.get("interactive") == undefined)) {
+            var doPopup = false;
+            for (k in layer.get('fieldImages')) {
+                if (layer.get('fieldImages')[k] != "Hidden") {
+                    doPopup = true;
+                }
+            }
+            currentFeature = feature;
+            currentLayer = layer;
+            clusteredFeatures = feature.get("features");
+            if (clusteredFeatures) {
+				clusterLength = clusteredFeatures.length;
+			}
+            if (typeof clusteredFeatures !== "undefined") {
+                if (doPopup) {
+                    for(var n=0; n<clusteredFeatures.length; n++) {
+                        currentFeature = clusteredFeatures[n];
+                        currentFeatureKeys = currentFeature.getKeys();
+                        popupText += '<li><table>'
+                        popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
+                        popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
+                        popupText += '</table></li>';    
+                    }
+                }
+            } else {
+                currentFeatureKeys = currentFeature.getKeys();
+                if (doPopup) {
+                    popupText += '<li><table>';
+                    popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
+                    popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
+                    popupText += '</table></li>';
+                }
+            }
         }
-        try { featureOverlay.getSource().clear(); featureOverlay.getSource().addFeature(clustered[0]); } catch(_) {}
-      } else {
-        var keys2 = feature.getKeys();
-        popupText += '<li><table>';
-        popupText += '<a><b>' + (layer.get('popuplayertitle') || layer.get('title') || 'Info') + '</b></a>';
-        popupText += createPopupField(feature, keys2, layer);
-        popupText += '</table></li>';
-        try { featureOverlay.getSource().clear(); featureOverlay.getSource().addFeature(feature); } catch(_) {}
-      }
-      found = true;
-      return true;
     });
-  }
+        if (popupText == '<ul>') {
+        popupText = '';
+    } else {
+        popupText += '</ul>';
+    }
+    
+	if (doHighlight) {
+        if (currentFeature !== highlight) {
+            if (highlight) {
+                featureOverlay.getSource().removeFeature(highlight);
+            }
+            if (currentFeature) {
+                var featureStyle
+                if (typeof clusteredFeatures == "undefined") {
+					var style = currentLayer.getStyle();
+					var styleFunction = typeof style === 'function' ? style : function() { return style; };
+					featureStyle = styleFunction(currentFeature)[0];
+				} else {
+					featureStyle = currentLayer.getStyle().toString();
+				}
 
-  if (found) {
-    popupText += '</ul>';
-    content.innerHTML = popupText;
-    container.style.display = 'block';
-    overlayPopup.setPosition(coord);
-    window.__lastVectorHit = true;
-  } else {
-    container.style.display = 'none';
-  }
-});
+                if (currentFeature.getGeometry().getType() == 'Point' || currentFeature.getGeometry().getType() == 'MultiPoint') {
+                    var radius
+					if (typeof clusteredFeatures == "undefined") {
+						radius = featureStyle.getImage().getRadius();
+					 } else if (typeof clusteredFeatures != "undefined") {
+                        radius = 8; // default kalau cluster
+                    } else {
+                        radius = 6; // default aman
+                    }
+
+                    highlightStyle = new ol.style.Style({
+                        image: new ol.style.Circle({
+                                radius:radius,
+                            stroke: new ol.style.Stroke({
+                                color: '#00ffffff',
+                                width: 2,
+                        })
+                    })
+                    
+                });
+
+                } else if (currentFeature.getGeometry().getType() == 'LineString' || currentFeature.getGeometry().getType() == 'MultiLineString') {
+                // LINE: garis kuning
+                var featureWidth = (featureStyle && featureStyle.getStroke && featureStyle.getStroke())
+                    ? Math.max(2, featureStyle.getStroke().getWidth())
+                    : 2;
+
+                    highlightStyle = new ol.style.Style({
+                        stroke: new ol.style.Stroke({
+                            color: '#00ffffff',
+                            lineDash: null,
+                            width: featureWidth
+                        })
+                    });
+
+                } else {
+                     // POLYGON/MULTIPOLYGON: hanya outline (tanpa fill)
+                    var polyStrokeWidth = (featureStyle && featureStyle.getStroke && featureStyle.getStroke())
+                        ? Math.max(2, featureStyle.getStroke().getWidth())
+                        : 2;
+
+                    highlightStyle = new ol.style.Style({
+                        stroke: new ol.style.Stroke({
+                            color: '#00ffffff',
+                            width: polyStrokeWidth
+                        }),
+                        geometry: function (f) {
+                            var g = f.getGeometry();
+                            var t = g.getType();
+                            if (t === 'Polygon') {
+                                return new ol.geom.MultiLineString(g.getCoordinates());
+                            }
+                            if (t === 'MultiPolygon') {
+                                var lines = [];
+                                g.getPolygons().forEach(function (p) {
+                                var rings = p.getCoordinates();
+                                for (var i = 0; i < rings.length; i++) lines.push(rings[i]);
+                                });
+                                return new ol.geom.MultiLineString(lines);
+                            }
+                            return g;
+                            }
+
+                    })
+                }
+                featureOverlay.getSource().addFeature(currentFeature);
+                featureOverlay.setStyle(highlightStyle);
+            }
+            highlight = currentFeature;
+        }
+    }
+    
+    if (doHover) {
+        if (popupText) {
+			content.innerHTML = popupText;
+            container.style.display = 'block';
+            overlayPopup.setPosition(coord);
+        } else {
+            container.style.display = 'none';
+            closer.blur();
+        }
+    }
+};
 
 //get container
 var topLeftContainerDiv = document.getElementById('top-left-container')
@@ -628,6 +739,65 @@ var bottomRightContainerDiv = document.getElementById('bottom-right-container')
 
 //geolocate
 
+	let isTracking = false;
+
+	const geolocateButton = document.createElement('button');
+	geolocateButton.className = 'geolocate-button fa fa-map-marker';
+	geolocateButton.title = 'Geolocalizza';
+
+	const geolocateControl = document.createElement('div');
+	geolocateControl.className = 'ol-unselectable ol-control geolocate';
+	geolocateControl.appendChild(geolocateButton);
+	map.getTargetElement().appendChild(geolocateControl);
+
+	const accuracyFeature = new ol.Feature();
+	const positionFeature = new ol.Feature({
+	  style: new ol.style.Style({
+		image: new ol.style.Circle({
+		  radius: 6,
+		  fill: new ol.style.Fill({ color: '#3399CC' }),
+		  stroke: new ol.style.Stroke({ color: '#fff', width: 2 }),
+		}),
+	  }),
+	});
+
+  const geolocateOverlay = new ol.layer.Vector({
+	  source: new ol.source.Vector({
+		features: [accuracyFeature, positionFeature],
+	  }),
+	});
+	
+	const geolocation = new ol.Geolocation({
+	  projection: map.getView().getProjection(),
+	});
+
+	geolocation.on('change:accuracyGeometry', function () {
+	  accuracyFeature.setGeometry(geolocation.getAccuracyGeometry());
+	});
+
+	geolocation.on('change:position', function () {
+	  const coords = geolocation.getPosition();
+	  positionFeature.setGeometry(coords ? new ol.geom.Point(coords) : null);
+	});
+
+	geolocation.setTracking(true);
+
+	function handleGeolocate() {
+	  if (isTracking) {
+		map.removeLayer(geolocateOverlay);
+		isTracking = false;
+	  } else if (geolocation.getTracking()) {
+		map.addLayer(geolocateOverlay);
+		const pos = geolocation.getPosition();
+		if (pos) {
+		  map.getView().setCenter(pos);
+		}
+		isTracking = true;
+	  }
+	}
+
+	geolocateButton.addEventListener('click', handleGeolocate);
+	geolocateButton.addEventListener('touchstart', handleGeolocate);
 
 
 //measurement
